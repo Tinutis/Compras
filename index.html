@@ -176,6 +176,9 @@ h1 {
 }
 .qty button:active { background: var(--accent-soft); }
 .qty .n { min-width: 22px; text-align: center; font-weight: 600; }
+.rqty .n { color: var(--muted); }
+.rqty.on .n { color: var(--ink); }
+.rqty button:disabled { opacity: 0.35; }
 .qtytag { flex: none; color: var(--done); font-size: 14px; font-variant-numeric: tabular-nums; padding-right: 6px; }
 
 .empty { text-align: center; color: var(--muted); padding: 36px 16px; }
@@ -396,6 +399,12 @@ input, select, textarea, .form input[type="text"], .form select, .arow select, .
 .acats .altin { margin: 0 0 8px; padding: 10px 12px; font-size: 16px; }
 .iname .alts { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; line-height: 1.5; }
 .altbtn { display: inline-block; min-height: 30px; margin: 4px 6px 0 0; padding: 3px 11px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--accent); font-size: 13px; font-weight: 600; }
+.recbar { display: flex; gap: 10px; align-items: stretch; margin-bottom: 12px; }
+.recbar .newbtn { flex: 1; width: auto; margin: 0; }
+.recbar .searchbtn { flex: none; width: 52px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.searchbtn svg { width: 22px; height: 22px; }
+.searchbtn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.searchin { display: block; width: 100%; margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font-size: 16px; font-family: var(--font-body); -webkit-appearance: none; appearance: none; }
 .altbtn.on { opacity: 0.65; color: var(--muted); font-weight: 500; }
 .acats label { margin-bottom: 4px; }
 .arow { display: flex; align-items: center; gap: 10px; min-height: 52px; border-top: 1px solid var(--line); }
@@ -558,7 +567,7 @@ input, select, textarea, .form input[type="text"], .form select, .arow select, .
   var ref = null, dirty = false, writing = false, timer = null, autoCat = true;
   var rform = null, rmonth = null;
   var tab = "list", editing = null, open = {}, confirmDel = null;
-  var sugEdit = false, lastToggle = 0, rfilterX = 0;
+  var sugEdit = false, lastToggle = 0, rfilterX = 0, rsearchOpen = false, rquery = "";
   var settings = null, rfilter = "all", confirmCat = null, moveMode = false, delMode = false;
   var cooking = null, cookIdx = 0, showIngs = false, wakeOn = false, wake = null;
   var undoTimer = null, undoSnap = null;
@@ -1501,6 +1510,8 @@ input, select, textarea, .form input[type="text"], .form select, .arow select, .
         sel.value = ing.cat;
         sel.addEventListener("change", function () {
           editing.cats[k] = sel.value;
+          editing.changed = editing.changed || {};
+          editing.changed[k] = true;
           dot.style.setProperty("--cc", "var(--c-" + colorOf(sel.value) + ")");
         });
         var altIn = h("input", { type: "text", class: "altin", maxlength: "120", autocomplete: "off", autocapitalize: "none",
@@ -1701,7 +1712,13 @@ input, select, textarea, .form input[type="text"], .form select, .arow select, .
       if (!ings.length) return fail("Add at least one ingredient.");
       if (ed.busy) return fail("Wait for the photo to finish uploading.");
       ings.forEach(function (ing) {
-        bump(ing.name, ed.cats[ing.name.toLowerCase()] ? ing.cat : null);
+        var low = ing.name.toLowerCase();
+        bump(ing.name, ed.cats[low] ? ing.cat : null);
+        /* an aisle you changed here also moves the same ingredient on your list and in your other recipes */
+        if (ed.changed && ed.changed[low]) {
+          state.items.forEach(function (it) { if (it.name.toLowerCase() === low) it.cat = ing.cat; });
+          state.recipes.forEach(function (rr) { rr.ings.forEach(function (x) { if (x.name.toLowerCase() === low) x.cat = ing.cat; }); });
+        }
       });
       if (ed.origImg && ed.origImg !== ed.img) dropAsset(ed.origImg);
       if (editing.id) {
@@ -1710,6 +1727,7 @@ input, select, textarea, .form input[type="text"], .form select, .arow select, .
       } else {
         var nr = { id: uid(), name: nm, rcs: rcsOk, rc: rcsOk[0] || "", steps: steps, ings: ings, img: ed.img || "" };
         state.recipes.unshift(nr);
+        Object.keys(open).forEach(function (k) { delete open[k]; });
         open[nr.id] = true;
       }
       editing = null;
@@ -1751,9 +1769,12 @@ input, select, textarea, .form input[type="text"], .form select, .arow select, .
       var now = Date.now();
       if (now - lastToggle < 450) return;
       lastToggle = now;
-      open[r.id] = !open[r.id];
+      var willOpen = !open[r.id];
+      Object.keys(open).forEach(function (k) { delete open[k]; }); /* only one recipe open at a time */
+      if (willOpen) open[r.id] = true;
       confirmDel = null;
       render();
+      if (willOpen) { var oe = document.querySelector(".recipe.open"); if (oe) { var tp = oe.getBoundingClientRect().top; if (tp < 8) window.scrollBy(0, tp - 12); } }
     } }, r.img ? h("img", { class: "rthumb", alt: "", src: imgSrc(r.img), onerror: function (e) { e.target.style.display = "none"; } }) : null,
     h("span", { class: "rtitle" }, h("strong", null, r.name), h("span", null, meta),
       rcsOf(r).length ? h("span", { class: "prow" }, rcsOf(r).map(function (id) { return rcat(id); }).sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { sensitivity: "base" }); }).map(function (c) {
@@ -1767,9 +1788,19 @@ input, select, textarea, .form input[type="text"], .form select, .arow select, .
     r.ings.forEach(function (ing, idx) {
       var st = status(ing.name);
       var right;
-      if (st === "list") right = h("span", { class: "tag" }, "On list");
-      else if (st === "cart") right = h("span", { class: "tag" }, "In cart");
-      else right = h("button", { class: "mini", type: "button", "aria-label": "Add " + ing.name + " to list", onclick: function () { addRecipe(r, idx); } }, "+ Add");
+      var low = ing.name.toLowerCase();
+      var li = state.items.filter(function (i) { return i.name.toLowerCase() === low; })[0];
+      var count = li && !li.done ? li.qty : 0;
+      var minus = h("button", { type: "button", "aria-label": "One less " + ing.name + " on the list", onclick: function () { if (li && !li.done) changeQty(li.id, -1); } }, count === 1 ? "×" : "−");
+      minus.disabled = !count;
+      right = h("div", { class: "qty rqty" + (count ? " on" : "") },
+        minus,
+        h("span", { class: "n", "aria-label": count + " on the list" + (st === "cart" ? ", already in cart" : "") }, String(count)),
+        h("button", { type: "button", "aria-label": "One more " + ing.name + " on the list", onclick: function () {
+          if (!li) addRecipe(r, idx);
+          else if (li.done) { li.done = false; li.qty = ing.qty; delete li.ex; save(); render(); }
+          else changeQty(li.id, 1);
+        } }, "+"));
       body.appendChild(h("div", { class: "ing" },
         h("span", { class: "dot", cc: colorOf(ing.cat) }),
         h("span", { class: "iname" }, ing.name,
@@ -2057,10 +2088,27 @@ input, select, textarea, .form input[type="text"], .form select, .arow select, .
       if (!editing.name) setTimeout(function () { var f = $("rName"); if (f && !editing.name) f.focus(); }, 0);
       return;
     }
-    box.appendChild(h("button", { class: "btn newbtn", type: "button", onclick: function () {
-      editing = { id: null, name: "", text: "", rcs: rfilter !== "all" ? [rfilter] : [], steps: "", img: "", origImg: "", cats: {}, alts: {} };
+    var SEARCH_SVG = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>';
+    var sbtn = h("button", { class: "btn alt searchbtn", type: "button", "aria-label": "Search recipes", "aria-pressed": rsearchOpen ? "true" : "false", onclick: function () {
+      rsearchOpen = !rsearchOpen;
+      if (!rsearchOpen) rquery = "";
       render();
-    } }, "New recipe"));
+      if (rsearchOpen) setTimeout(function () { var i = $("rSearch"); if (i) i.focus(); }, 0);
+    } });
+    sbtn.innerHTML = SEARCH_SVG;
+    box.appendChild(h("div", { class: "recbar" },
+      h("button", { class: "btn newbtn", type: "button", onclick: function () {
+        editing = { id: null, name: "", text: "", rcs: rfilter !== "all" ? [rfilter] : [], steps: "", img: "", origImg: "", cats: {}, alts: {} };
+        render();
+      } }, "New recipe"),
+      sbtn));
+    if (rsearchOpen) {
+      var sin = h("input", { type: "search", id: "rSearch", class: "searchin", placeholder: "Search name, ingredient or category", autocomplete: "off", autocapitalize: "none", enterkeyhint: "search", "aria-label": "Search recipes", maxlength: "60" });
+      sin.value = rquery;
+      sin.addEventListener("input", function () { rquery = sin.value; drawRecipeResults($("rresults")); });
+      sin.addEventListener("keydown", function (e) { if (e.key === "Enter") sin.blur(); });
+      box.appendChild(sin);
+    }
     var fr = h("div", { class: "filters" });
     function fchip(label, id, color) {
       return h("button", { class: "fchip", type: "button", "aria-pressed": rfilter === id ? "true" : "false", onclick: function () { rfilter = id; render(); } },
@@ -2072,25 +2120,35 @@ input, select, textarea, .form input[type="text"], .form select, .arow select, .
     box.appendChild(fr);
     fr.scrollLeft = keepX;
     fr.addEventListener("scroll", function () { rfilterX = fr.scrollLeft; });
-    var shown = state.recipes.filter(function (r) { return rfilter === "all" || rcsOf(r).indexOf(rfilter) !== -1; }).sort(byName);
+    var res = h("div", { id: "rresults" });
+    box.appendChild(res);
+    drawRecipeResults(res);
+  }
+
+  function recipeMatches(r, q) {
+    var hay = [r.name].concat(r.ings.map(function (i) { return i.name + " " + (i.alts || []).join(" "); }), rcsOf(r).map(function (id) { return rcat(id).name; })).join(" ").toLowerCase();
+    return q.toLowerCase().split(/\s+/).filter(Boolean).every(function (w) { return hay.indexOf(w) !== -1; });
+  }
+
+  function drawRecipeResults(box) {
+    if (!box) return;
+    box.textContent = "";
+    var n = state.recipes.length;
+    var q = rsearchOpen ? rquery.trim() : "";
+    var shown = state.recipes.filter(function (r) { return (rfilter === "all" || rcsOf(r).indexOf(rfilter) !== -1) && (!q || recipeMatches(r, q)); }).sort(byName);
+    if (q) {
+      $("sub").textContent = shown.length + (shown.length === 1 ? " result" : " results");
+      if (!shown.length) box.appendChild(h("div", { class: "empty" }, h("strong", null, "No recipes found"), "Try another word, or check the category filter above."));
+      shown.forEach(function (r) { box.appendChild(recipeEl(r)); });
+      return;
+    }
+    $("sub").textContent = n + (n === 1 ? " recipe" : " recipes");
     if (!shown.length) {
       box.appendChild(h("div", { class: "empty" },
         h("strong", null, n ? "Nothing in this category" : "No recipes yet"),
         n ? "Tap All to see every recipe, or save a new one here." : "Save a recipe, then send its ingredients to your list in one tap."));
     }
-    if (rfilter === "all") {
-      var groups = sortedRcats().map(function (c) { return { name: c.name, color: c.color, list: shown.filter(function (r) { return rcsOf(r).indexOf(c.id) !== -1; }) }; });
-      groups.push({ name: "No category", color: "gray", list: shown.filter(function (r) { return !rcsOf(r).length; }) });
-      groups.forEach(function (g) {
-        if (!g.list.length) return;
-        var sec = h("section", { class: "section" },
-          h("h2", null, h("span", { class: "lbl" }, h("span", { class: "dot", cc: g.color }), g.name), h("span", null, String(g.list.length))));
-        g.list.forEach(function (r) { sec.appendChild(recipeEl(r)); });
-        box.appendChild(sec);
-      });
-    } else {
-      shown.forEach(function (r) { box.appendChild(recipeEl(r)); });
-    }
+    shown.forEach(function (r) { box.appendChild(recipeEl(r)); });
   }
 
   var TICK ='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>';
@@ -2353,7 +2411,7 @@ input, select, textarea, .form input[type="text"], .form select, .arow select, .
       if (cooking) { cooking = null; wakeOn = false; setWake(false); }
       tab = t;
       settings = null; confirmCat = null; confirmDel = null; pendingImport = null; backupMsg = null;
-      moveMode = false; delMode = false; sugEdit = false; rform = null;
+      moveMode = false; delMode = false; sugEdit = false; rform = null; rsearchOpen = false; rquery = "";
       render();
       window.scrollTo(0, 0);
     }
