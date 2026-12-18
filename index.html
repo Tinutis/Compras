@@ -421,6 +421,11 @@ input, select, textarea, .form input[type="text"], .form select, .arow select, .
   border: 1px solid var(--c-red); color: var(--c-red); background: transparent;
 }
 .delbtn svg { width: 18px; height: 18px; }
+.delbtn:disabled { opacity: 0.4; }
+.delbar { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; width: 100%; }
+.delbar .modes { align-items: center; }
+.delbar .hint { margin: 0; }
+.row.sel .tick { background: color-mix(in srgb, var(--c-red) 22%, var(--surface)); border-color: var(--c-red); color: var(--ink); }
 .movebar .hint { margin: 0; }
 .main.static { cursor: default; }
 .row select {
@@ -568,7 +573,7 @@ input, select, textarea, .form input[type="text"], .form select, .arow select, .
   var rform = null, rmonth = null;
   var tab = "list", editing = null, open = {}, confirmDel = null;
   var sugEdit = false, lastToggle = 0, rfilterX = 0, rsearchOpen = false, rquery = "";
-  var settings = null, rfilter = "all", confirmCat = null, moveMode = false, delMode = false;
+  var settings = null, rfilter = "all", confirmCat = null, moveMode = false, delMode = false, delSel = {};
   var cooking = null, cookIdx = 0, showIngs = false, wakeOn = false, wake = null;
   var undoTimer = null, undoSnap = null;
   var assetsApi = null, downloadsApi = null;
@@ -2175,11 +2180,38 @@ input, select, textarea, .form input[type="text"], .form select, .arow select, .
     showUndo("Removed " + i.name, before);
   }
   function delRow(item) {
-    return h("div", { class: "row" + (item.done ? " done" : ""), cc: colorOf(item.cat) },
-      h("div", { class: "main static" },
-        h("span", { class: "dot", cc: colorOf(item.cat) }),
-        h("span", { class: "nm" }, h("span", { class: "name" }, item.name), item.src ? h("span", { class: "src" }, "for " + item.src) : null)),
-      h("button", { class: "delbtn", type: "button", "aria-label": "Delete " + item.name, onclick: function () { deleteItem(item.id); } }, "Delete"));
+    var on = !!delSel[item.id];
+    var tick = h("span", { class: "tick" });
+    tick.innerHTML = TICK;
+    return h("div", { class: "row delrow" + (on ? " sel" : ""), cc: colorOf(item.cat) },
+      h("button", { class: "main", type: "button", "aria-pressed": on ? "true" : "false", "aria-label": "Select " + item.name,
+        onclick: function () { if (on) delete delSel[item.id]; else delSel[item.id] = true; render(); } },
+        tick, h("span", { class: "nm" }, h("span", { class: "name" }, item.name), item.src ? h("span", { class: "src" }, "for " + item.src) : null)));
+  }
+  function delBar() {
+    var total = state.items.length;
+    var n = Object.keys(delSel).filter(function (id) { return find(id); }).length;
+    var all = n === total && total > 0;
+    var del = h("button", { class: "delbtn", type: "button", onclick: deleteSelected }, n ? "Delete " + n : "Delete");
+    del.disabled = !n;
+    return h("div", { class: "delbar" },
+      h("p", { class: "hint" }, "Tap items to select them, or select everything. You can undo right after deleting."),
+      h("div", { class: "modes" },
+        h("button", { class: "fchip", type: "button", "aria-pressed": all ? "true" : "false", onclick: function () {
+          if (all) delSel = {}; else { delSel = {}; state.items.forEach(function (i) { delSel[i.id] = true; }); }
+          render();
+        } }, all ? "Select none" : "Select all (" + total + ")"),
+        del));
+  }
+  function deleteSelected() {
+    var ids = Object.keys(delSel).filter(function (id) { return find(id); });
+    if (!ids.length) return;
+    var before = snapshot();
+    state.items = state.items.filter(function (x) { return !delSel[x.id]; });
+    delSel = {};
+    save();
+    render();
+    showUndo("Removed " + ids.length + (ids.length === 1 ? " item" : " items"), before);
   }
   function moveRow(item) {
     var sel = h("select", { "aria-label": "Aisle for " + item.name },
@@ -2227,6 +2259,7 @@ input, select, textarea, .form input[type="text"], .form select, .arow select, .
     document.body.style.minHeight = "";
   }
   function draw() {
+    if (!delMode) delSel = {};
     fillAisleSelect();
     var onList = tab === "list", onRec = tab === "recipes", onRcp = tab === "receipts";
     var panelOn = !!settings;
@@ -2281,7 +2314,7 @@ input, select, textarea, .form input[type="text"], .form select, .arow select, .
           h("button", { class: "fchip", type: "button", "aria-pressed": delMode ? "true" : "false", onclick: function () { delMode = !delMode; moveMode = false; render(); } },
             delMode ? "Done deleting" : "Delete items")),
         moveMode ? h("p", { class: "hint" }, "Pick an aisle for each item. The app remembers it for next time.") : null,
-        delMode ? h("p", { class: "hint" }, "Tap Delete next to any item to remove it. You can undo right after.") : null));
+        delMode ? delBar() : null));
     }
     CATS.forEach(function (c) {
       var items = todo.filter(function (i) { return i.cat === c[0]; });
